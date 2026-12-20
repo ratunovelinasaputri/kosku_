@@ -1,0 +1,41 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
+    function isOwner() { return signedIn() && me().role == 'owner'; }
+    function myTenantId() { return me().tenantId; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow create: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow update: if isOwner();
+    }
+    match /rooms/{id} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+    match /tenants/{id} {
+      allow read: if isOwner() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow write: if isOwner();
+    }
+    match /bills/{id} {
+      allow read: if isOwner() || (signedIn() && resource.data.tenantId == myTenantId());
+      allow create, delete: if isOwner();
+      allow update: if isOwner() || (signedIn() && resource.data.tenantId == myTenantId()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','paidDate','method','refNo']));
+    }
+    match /complaints/{id} {
+      allow read: if isOwner() || (signedIn() && resource.data.tenantId == myTenantId());
+      allow create: if signedIn() && request.resource.data.tenantId == myTenantId();
+      allow update: if isOwner();
+    }
+    match /expenses/{id} {
+      allow read, write: if isOwner();
+    }
+    match /announcements/{id} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+  }
+}
